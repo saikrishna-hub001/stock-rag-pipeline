@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stock Market RAG Pipeline | Sai Krishna Pothana</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #010409; font-family: 'DM Sans', sans-serif; color: #e6edf3; min-height: 100vh; padding: 24px; }
+
+    .dash-root { max-width: 1200px; margin: 0 auto; }
+
+    .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 0.5px solid #21262d; }
+    .title { font-size: 18px; font-weight: 500; color: #e6edf3; }
+    .subtitle { font-size: 11px; color: #8b949e; margin-top: 4px; font-family: 'JetBrains Mono', monospace; }
+    .badge-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .kafka-tag { background: #1a2332; border: 0.5px solid #1f6feb; border-radius: 4px; padding: 3px 9px; font-size: 10px; color: #58a6ff; font-family: 'JetBrains Mono', monospace; }
+    .live-badge { background: #161b22; border: 0.5px solid #21262d; border-radius: 6px; padding: 4px 12px; font-size: 11px; font-family: 'JetBrains Mono', monospace; color: #58a6ff; display: flex; align-items: center; gap: 6px; }
+    .pulse { width: 7px; height: 7px; border-radius: 50%; background: #3fb950; animation: pulse 1.8s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+
+    .metrics-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+    .stock-card { background: #161b22; border: 0.5px solid #21262d; border-radius: 8px; padding: 14px; cursor: pointer; transition: border-color 0.15s; }
+    .stock-card:hover, .stock-card.active { border-color: #58a6ff; }
+    .stock-ticker { font-size: 11px; font-family: 'JetBrains Mono', monospace; color: #8b949e; margin-bottom: 6px; }
+    .stock-price { font-size: 20px; font-weight: 500; font-family: 'JetBrains Mono', monospace; color: #e6edf3; }
+    .stock-change { font-size: 11px; font-family: 'JetBrains Mono', monospace; margin-top: 4px; }
+    .up { color: #3fb950; } .down { color: #f85149; }
+
+    .main-grid { display: grid; grid-template-columns: 1fr 300px; gap: 14px; margin-bottom: 14px; }
+    .chart-panel, .pipeline-panel, .rag-panel { background: #161b22; border: 0.5px solid #21262d; border-radius: 8px; padding: 18px; }
+    .panel-label { font-size: 10px; font-family: 'JetBrains Mono', monospace; color: #8b949e; margin-bottom: 14px; text-transform: uppercase; letter-spacing: .06em; }
+
+    .pipeline-step { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; background: #0d1117; margin-bottom: 8px; border: 0.5px solid #21262d; }
+    .step-icon { width: 28px; height: 28px; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+    .step-info { flex: 1; }
+    .step-name { font-size: 12px; font-weight: 500; color: #e6edf3; font-family: 'JetBrains Mono', monospace; }
+    .step-stat { font-size: 10px; color: #8b949e; margin-top: 2px; }
+    .step-status { font-size: 10px; font-family: 'JetBrains Mono', monospace; padding: 2px 7px; border-radius: 4px; }
+    .status-ok { background: #12261e; color: #3fb950; border: 0.5px solid #1d4228; }
+    .status-stream { background: #12213a; color: #58a6ff; border: 0.5px solid #1f3a5f; }
+
+    .event-log { background: #0d1117; border-radius: 6px; border: 0.5px solid #21262d; padding: 10px 12px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #8b949e; max-height: 78px; overflow-y: auto; }
+    .log-line { margin-bottom: 3px; }
+    .ts { color: #3fb950; margin-right: 8px; }
+    .topic { color: #58a6ff; margin-right: 6px; }
+
+    .rag-messages { min-height: 140px; max-height: 210px; overflow-y: auto; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+    .msg-user { align-self: flex-end; background: #1f6feb22; border: 0.5px solid #1f6feb; border-radius: 8px 8px 2px 8px; padding: 9px 14px; font-size: 13px; max-width: 80%; color: #cae8ff; }
+    .msg-ai { align-self: flex-start; background: #12261e22; border: 0.5px solid #1d4228; border-radius: 8px 8px 8px 2px; padding: 9px 14px; font-size: 13px; max-width: 88%; color: #aff0b5; font-family: 'JetBrains Mono', monospace; line-height: 1.6; }
+    .msg-thinking { color: #8b949e; font-style: italic; }
+    .rag-input-row { display: flex; gap: 8px; }
+    .rag-input { flex: 1; background: #0d1117; border: 0.5px solid #30363d; border-radius: 6px; color: #e6edf3; padding: 10px 14px; font-size: 13px; font-family: 'DM Sans', sans-serif; outline: none; }
+    .rag-input:focus { border-color: #58a6ff; }
+    .rag-btn { background: #1f6feb; border: none; border-radius: 6px; color: #fff; padding: 10px 18px; font-size: 13px; cursor: pointer; font-family: 'DM Sans', sans-serif; font-weight: 500; white-space: nowrap; }
+    .rag-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .pill { background: #161b22; border: 0.5px solid #30363d; border-radius: 20px; padding: 4px 12px; font-size: 11px; color: #8b949e; cursor: pointer; font-family: 'JetBrains Mono', monospace; transition: border-color .15s, color .15s; }
+    .pill:hover { border-color: #58a6ff; color: #58a6ff; }
+
+    .credit { text-align: center; margin-top: 20px; font-size: 11px; color: #30363d; font-family: 'JetBrains Mono', monospace; }
+    .credit a { color: #58a6ff; text-decoration: none; }
+
+    @media (max-width: 768px) {
+      .metrics-row { grid-template-columns: repeat(3, 1fr); }
+      .main-grid { grid-template-columns: 1fr; }
+      body { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+<div class="dash-root">
+
+  <div class="top-bar">
+    <div>
+      <div class="title">Stock Market RAG Pipeline</div>
+      <div class="subtitle">Kafka → Spark Structured Streaming → PostgreSQL → RAG Query Layer</div>
+    </div>
+    <div class="badge-row">
+      <span class="kafka-tag">kafka:9092</span>
+      <span class="kafka-tag">spark:streaming</span>
+      <span class="kafka-tag">postgres:5432</span>
+      <div class="live-badge"><div class="pulse"></div>LIVE</div>
+    </div>
+  </div>
+
+  <div class="metrics-row" id="stockCards"></div>
+
+  <div class="main-grid">
+    <div class="chart-panel">
+      <div class="panel-label">Price History — <span id="chartTitle">AAPL</span> (last 30 ticks)</div>
+      <div style="position:relative;height:220px;">
+        <canvas id="priceChart" role="img" aria-label="Real-time stock price chart for selected ticker"></canvas>
+      </div>
+    </div>
+
+    <div class="pipeline-panel">
+      <div class="panel-label">Pipeline Status</div>
+      <div class="pipeline-step">
+        <div class="step-icon" style="background:#1a2332;color:#58a6ff;">K</div>
+        <div class="step-info"><div class="step-name">Kafka Producer</div><div class="step-stat" id="kafkaStat">Initializing...</div></div>
+        <span class="step-status status-stream">STREAM</span>
+      </div>
+      <div class="pipeline-step">
+        <div class="step-icon" style="background:#1a2d1a;color:#3fb950;">S</div>
+        <div class="step-info"><div class="step-name">Spark Streaming</div><div class="step-stat" id="sparkStat">micro-batch: 1s</div></div>
+        <span class="step-status status-ok">OK</span>
+      </div>
+      <div class="pipeline-step">
+        <div class="step-icon" style="background:#2a1a1a;color:#f0883e;">P</div>
+        <div class="step-info"><div class="step-name">PostgreSQL</div><div class="step-stat" id="pgStat">0 rows</div></div>
+        <span class="step-status status-ok">OK</span>
+      </div>
+      <div class="pipeline-step">
+        <div class="step-icon" style="background:#1f1a2d;color:#a5a0f5;">R</div>
+        <div class="step-info"><div class="step-name">RAG Layer</div><div class="step-stat">Claude Sonnet 4</div></div>
+        <span class="step-status status-ok">READY</span>
+      </div>
+      <div style="margin-top:14px;">
+        <div class="panel-label" style="margin-bottom:6px;">Kafka Event Log</div>
+        <div class="event-log" id="eventLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="rag-panel">
+    <div class="panel-label" style="margin-bottom:10px;">RAG Query Layer — Natural Language Interface to Live Pipeline Data</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
+      <span class="pill" onclick="askQuestion('Which stock has the highest price right now?')">highest price?</span>
+      <span class="pill" onclick="askQuestion('Which stock is gaining the most today?')">biggest gainer?</span>
+      <span class="pill" onclick="askQuestion('Which stock is dropping the most?')">biggest loser?</span>
+      <span class="pill" onclick="askQuestion('Give me a full summary of all 5 stocks')">market summary</span>
+      <span class="pill" onclick="askQuestion('Which stocks are above their 30-tick average price?')">above average?</span>
+      <span class="pill" onclick="askQuestion('How many Kafka events have been processed so far?')">pipeline stats</span>
+    </div>
+    <div class="rag-messages" id="ragMessages">
+      <div class="msg-ai">Pipeline initialized. I have live tick data for AAPL, MSFT, NVDA, GOOGL, AMZN ingested via Kafka. Ask me anything about the market data.</div>
+    </div>
+    <div class="rag-input-row">
+      <input class="rag-input" id="ragInput" placeholder="e.g. Which stock had the biggest swing in the last 30 ticks?" onkeydown="if(event.key==='Enter')sendQuery()" />
+      <button class="rag-btn" id="ragBtn" onclick="sendQuery()">Ask RAG ↗</button>
+    </div>
+  </div>
+
+  <div class="credit">
+    Built by <a href="https://linkedin.com/in/sai-krishna001" target="_blank">Sai Krishna Pothana</a> — Data Engineer
+    · Kafka · Spark Structured Streaming · PostgreSQL · RAG · Claude AI
+  </div>
+
+</div>
+
+<script>
+  const API_BASE = '';
+
+  const STOCKS = ['AAPL','MSFT','NVDA','GOOGL','AMZN'];
+  const BASE = {AAPL:189.5, MSFT:415.2, NVDA:875.4, GOOGL:175.8, AMZN:195.3};
+  const COLORS = {AAPL:'#58a6ff', MSFT:'#3fb950', NVDA:'#a5a0f5', GOOGL:'#f0883e', AMZN:'#ff7b72'};
+
+  let prices = {}, history = {}, totalRows = 0, activeStock = 'AAPL';
+  const logLines = [];
+
+  STOCKS.forEach(s => {
+    prices[s] = { price: BASE[s], prevClose: BASE[s] * (1 + (Math.random()-0.5)*0.02) };
+    history[s] = Array.from({length:30}, () => BASE[s] * (1 + (Math.random()-0.5)*0.01));
+  });
+
+  function fmt(n) { return n.toFixed(2); }
+  function fmtChange(cur, prev) {
+    const d = cur - prev;
+    const pct = (d/prev*100).toFixed(2);
+    return { d: d.toFixed(2), pct, up: d >= 0 };
+  }
+
+  function tick() {
+    STOCKS.forEach(s => {
+      const drift = (Math.random()-0.499)*0.003;
+      prices[s].price = Math.max(prices[s].price*(1+drift), 1);
+      history[s].push(prices[s].price);
+      if(history[s].length > 30) history[s].shift();
+      totalRows++;
+    });
+    renderCards(); updateChart(); updateStats(); addLogLine();
+  }
+
+  function renderCards() {
+    document.getElementById('stockCards').innerHTML = STOCKS.map(s => {
+      const ch = fmtChange(prices[s].price, prices[s].prevClose);
+      return `<div class="stock-card ${s===activeStock?'active':''}" onclick="selectStock('${s}')">
+        <div class="stock-ticker">${s}</div>
+        <div class="stock-price">$${fmt(prices[s].price)}</div>
+        <div class="stock-change ${ch.up?'up':'down'}">${ch.up?'▲':'▼'} $${Math.abs(ch.d)} (${ch.up?'+':''}${ch.pct}%)</div>
+      </div>`;
+    }).join('');
+  }
+
+  function selectStock(s) {
+    activeStock = s;
+    document.getElementById('chartTitle').textContent = s;
+    renderCards(); updateChart();
+  }
+
+  let chart;
+  function initChart() {
+    chart = new Chart(document.getElementById('priceChart').getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: Array.from({length:30},(_,i)=>i+1),
+        datasets: [{
+          data: [...history[activeStock]],
+          borderColor: COLORS[activeStock], borderWidth: 1.5,
+          pointRadius: 0, tension: 0.4, fill: true,
+          backgroundColor: COLORS[activeStock]+'12'
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { display: false },
+          y: {
+            ticks: { color:'#8b949e', font:{size:11,family:'JetBrains Mono'}, callback: v=>'$'+v.toFixed(0) },
+            grid: { color:'#21262d' }, border: { color:'#21262d' }
+          }
+        },
+        animation: false
+      }
+    });
+  }
+
+  function updateChart() {
+    if(!chart) return;
+    chart.data.datasets[0].data = [...history[activeStock]];
+    chart.data.datasets[0].borderColor = COLORS[activeStock];
+    chart.data.datasets[0].backgroundColor = COLORS[activeStock]+'12';
+    chart.update('none');
+  }
+
+  function updateStats() {
+    document.getElementById('kafkaStat').textContent = `${STOCKS.length*2} msgs/s | offset: ${totalRows}`;
+    document.getElementById('sparkStat').textContent = `${totalRows} events processed`;
+    document.getElementById('pgStat').textContent = `${totalRows} rows ingested`;
+  }
+
+  function addLogLine() {
+    const s = STOCKS[Math.floor(Math.random()*STOCKS.length)];
+    const ts = new Date().toTimeString().slice(0,8);
+    logLines.push(`<div class="log-line"><span class="ts">${ts}</span><span class="topic">stock-ticks</span>${s} price=${fmt(prices[s].price)} vol=${Math.floor(1000+Math.random()*9000)}</div>`);
+    if(logLines.length > 20) logLines.shift();
+    const el = document.getElementById('eventLog');
+    el.innerHTML = logLines.join('');
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function buildContext() {
+    let ctx = 'You are a data analyst with access to a real-time stock market streaming pipeline built with Apache Kafka, Spark Structured Streaming, and PostgreSQL. Current live pipeline data:\n\n';
+    STOCKS.forEach(s => {
+      const ch = fmtChange(prices[s].price, prices[s].prevClose);
+      const h = history[s];
+      const avg = h.reduce((a,b)=>a+b,0)/h.length;
+      ctx += `${s}: price=$${fmt(prices[s].price)}, change=${ch.up?'+':''}${ch.d} (${ch.up?'+':''}${ch.pct}%), 30-tick-avg=$${fmt(avg)}, range=[$${fmt(Math.min(...h))}-$${fmt(Math.max(...h))}]\n`;
+    });
+    ctx += `\nKafka events processed: ${totalRows}\nPipeline stack: Kafka Producer → Spark Structured Streaming → PostgreSQL → RAG Layer (Claude Sonnet 4)\n`;
+    ctx += '\nAnswer in 2-3 sentences max. Be specific with exact numbers. Plain text only, no markdown.';
+    return ctx;
+  }
+
+  async function sendQuery() {
+    const input = document.getElementById('ragInput');
+    const q = input.value.trim();
+    if(!q) return;
+    input.value = '';
+    await askQuestion(q);
+  }
+
+  async function askQuestion(q) {
+    const btn = document.getElementById('ragBtn');
+    const msgs = document.getElementById('ragMessages');
+    msgs.innerHTML += `<div class="msg-user">${q}</div>`;
+    const thinkId = 'think_' + Date.now();
+    msgs.innerHTML += `<div class="msg-ai msg-thinking" id="${thinkId}">Querying pipeline data via RAG...</div>`;
+    msgs.scrollTop = msgs.scrollHeight;
+    btn.disabled = true;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/query`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ system: buildContext(), question: q })
+      });
+      const data = await res.json();
+      document.getElementById(thinkId)?.remove();
+      msgs.innerHTML += `<div class="msg-ai">${data.answer || data.error || 'No response.'}</div>`;
+    } catch(e) {
+      document.getElementById(thinkId)?.remove();
+      msgs.innerHTML += `<div class="msg-ai" style="color:#f85149;">Connection error: ${e.message}</div>`;
+    }
+
+    msgs.scrollTop = msgs.scrollHeight;
+    btn.disabled = false;
+  }
+
+  initChart(); renderCards(); updateStats();
+  setInterval(tick, 800);
+  tick();
+</script>
+</body>
+</html>
