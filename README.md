@@ -4,7 +4,7 @@
 **Stack:** Kafka → Spark Structured Streaming → PostgreSQL → RAG (Llama 3 via Groq — FREE)
 
 ---
-
+hello
 ## 🚀 Deploy to Vercel (5 minutes, completely free)
 
 ### Step 1 — Get your FREE Groq API Key
