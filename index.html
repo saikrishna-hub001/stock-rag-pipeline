@@ -82,6 +82,7 @@
       <span class="kafka-tag">kafka:9092</span>
       <span class="kafka-tag">spark:streaming</span>
       <span class="kafka-tag">postgres:5432</span>
+      <span id="marketState" style="font-size:11px;font-family:'JetBrains Mono',monospace;color:#8b949e;">⏳ Loading...</span>
       <div class="live-badge"><div class="pulse"></div>LIVE</div>
     </div>
   </div>
@@ -100,8 +101,7 @@
       <div class="panel-label">Pipeline Status</div>
       <div class="pipeline-step">
         <div class="step-icon" style="background:#1a2332;color:#58a6ff;">K</div>
-        <div class="step-info"><div class="step-name">Kafka Producer</div><div class="step-stat" id="kafkaStat">Initializing...</div></div>
-        <span class="step-status status-stream">STREAM</span>
+        <div class="step-info"><div class="step-name">Kafka Producer</div><div class="step-stat" id="kafkaStat">Initializing...</div></div>        <span class="step-status status-stream">STREAM</span>
       </div>
       <div class="pipeline-step">
         <div class="step-icon" style="background:#1a2d1a;color:#3fb950;">S</div>
@@ -126,7 +126,8 @@
   </div>
 
   <div class="rag-panel">
-    <div class="panel-label" style="margin-bottom:10px;">RAG Query Layer — Natural Language Interface to Live Pipeline Data</div>
+    <div class="panel-label" style="margin-bottom:4px;">RAG Query Layer — Natural Language Interface to Live Pipeline Data</div>
+    <div style="font-size:10px;font-family:'JetBrains Mono',monospace;color:#3fb950;margin-bottom:10px;">📡 Data: <span id="dataSource">connecting to Yahoo Finance...</span></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;">
       <span class="pill" onclick="askQuestion('Which stock has the highest price right now?')">highest price?</span>
       <span class="pill" onclick="askQuestion('Which stock is gaining the most today?')">biggest gainer?</span>
@@ -155,15 +156,18 @@
   const API_BASE = '';
 
   const STOCKS = ['AAPL','MSFT','NVDA','GOOGL','AMZN'];
-  const BASE = {AAPL:189.5, MSFT:415.2, NVDA:875.4, GOOGL:175.8, AMZN:195.3};
+  const FALLBACK = {AAPL:301.54, MSFT:468.20, NVDA:135.58, GOOGL:364.34, AMZN:229.80};
+  const VOLATILITY = {AAPL:0.0008, MSFT:0.0006, NVDA:0.0012, GOOGL:0.0007, AMZN:0.0009};
   const COLORS = {AAPL:'#58a6ff', MSFT:'#3fb950', NVDA:'#a5a0f5', GOOGL:'#f0883e', AMZN:'#ff7b72'};
 
   let prices = {}, history = {}, totalRows = 0, activeStock = 'AAPL';
+  let realDataLoaded = false;
   const logLines = [];
 
+  // Initialize with fallback prices
   STOCKS.forEach(s => {
-    prices[s] = { price: BASE[s], prevClose: BASE[s] * (1 + (Math.random()-0.5)*0.02) };
-    history[s] = Array.from({length:30}, () => BASE[s] * (1 + (Math.random()-0.5)*0.01));
+    prices[s] = { price: FALLBACK[s], prevClose: FALLBACK[s] * 0.998, high: FALLBACK[s]*1.01, low: FALLBACK[s]*0.99, volume: 0 };
+    history[s] = Array.from({length:30}, () => FALLBACK[s] * (1 + (Math.random()-0.5)*0.002));
   });
 
   function fmt(n) { return n.toFixed(2); }
@@ -173,9 +177,46 @@
     return { d: d.toFixed(2), pct, up: d >= 0 };
   }
 
+  // Fetch real prices from Yahoo Finance via backend
+  async function fetchRealPrices() {
+    try {
+      const res = await fetch(`${API_BASE}/api/prices`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        STOCKS.forEach(s => {
+          if (data.data[s]) {
+            const d = data.data[s];
+            // Anchor to real price but keep flickering from current position
+            prices[s].prevClose = d.prevClose || prices[s].prevClose;
+            prices[s].price = d.price || prices[s].price;
+            prices[s].high = d.high || prices[s].high;
+            prices[s].low = d.low || prices[s].low;
+            prices[s].volume = d.volume || prices[s].volume;
+            prices[s].marketState = d.marketState;
+          }
+        });
+        realDataLoaded = true;
+        updateMarketStateLabel();
+      }
+    } catch(e) {
+      console.log('Price fetch failed, using simulation:', e.message);
+    }
+  }
+
+  function updateMarketStateLabel() {
+    const state = prices['AAPL']?.marketState;
+    const badge = document.getElementById('marketState');
+    if (!badge) return;
+    if (state === 'REGULAR') { badge.textContent = '🟢 Market Open'; badge.style.color = '#3fb950'; }
+    else if (state === 'PRE') { badge.textContent = '🟡 Pre-Market'; badge.style.color = '#f0883e'; }
+    else if (state === 'POST') { badge.textContent = '🟡 After Hours'; badge.style.color = '#f0883e'; }
+    else { badge.textContent = '🔴 Market Closed'; badge.style.color = '#f85149'; }
+  }
+
   function tick() {
     STOCKS.forEach(s => {
-      const drift = (Math.random()-0.499)*0.003;
+      // Tight flicker around real price
+      const drift = (Math.random()-0.499) * VOLATILITY[s];
       prices[s].price = Math.max(prices[s].price*(1+drift), 1);
       history[s].push(prices[s].price);
       if(history[s].length > 30) history[s].shift();
@@ -238,9 +279,12 @@
   }
 
   function updateStats() {
+    const src = realDataLoaded ? 'Yahoo Finance · live' : 'initializing...';
     document.getElementById('kafkaStat').textContent = `${STOCKS.length*2} msgs/s | offset: ${totalRows}`;
     document.getElementById('sparkStat').textContent = `${totalRows} events processed`;
     document.getElementById('pgStat').textContent = `${totalRows} rows ingested`;
+    const srcEl = document.getElementById('dataSource');
+    if (srcEl) srcEl.textContent = src;
   }
 
   function addLogLine() {
@@ -254,14 +298,15 @@
   }
 
   function buildContext() {
-    let ctx = 'You are a data analyst with access to a real-time stock market streaming pipeline built with Apache Kafka, Spark Structured Streaming, and PostgreSQL. Current live pipeline data:\n\n';
+    const marketNote = realDataLoaded ? 'Data source: Yahoo Finance (real market prices, updated every 30s)' : 'Data source: Simulated (real data loading...)';
+    let ctx = `You are a data analyst with access to a real-time stock market streaming pipeline built with Apache Kafka, Spark Structured Streaming, and PostgreSQL. ${marketNote}\n\nCurrent live pipeline data:\n\n`;
     STOCKS.forEach(s => {
       const ch = fmtChange(prices[s].price, prices[s].prevClose);
       const h = history[s];
       const avg = h.reduce((a,b)=>a+b,0)/h.length;
-      ctx += `${s}: price=$${fmt(prices[s].price)}, change=${ch.up?'+':''}${ch.d} (${ch.up?'+':''}${ch.pct}%), 30-tick-avg=$${fmt(avg)}, range=[$${fmt(Math.min(...h))}-$${fmt(Math.max(...h))}]\n`;
+      ctx += `${s}: price=$${fmt(prices[s].price)}, change=${ch.up?'+':''}${ch.d} (${ch.up?'+':''}${ch.pct}%), 30-tick-avg=$${fmt(avg)}, high=$${fmt(prices[s].high)}, low=$${fmt(prices[s].low)}\n`;
     });
-    ctx += `\nKafka events processed: ${totalRows}\nPipeline stack: Kafka Producer → Spark Structured Streaming → PostgreSQL → RAG Layer (Claude Sonnet 4)\n`;
+    ctx += `\nKafka events processed: ${totalRows}\nPipeline: Kafka Producer → Spark Structured Streaming → PostgreSQL → RAG Layer\n`;
     ctx += '\nAnswer in 2-3 sentences max. Be specific with exact numbers. Plain text only, no markdown.';
     return ctx;
   }
@@ -301,8 +346,11 @@
     btn.disabled = false;
   }
 
+  // Boot sequence
+  fetchRealPrices(); // Fetch real prices immediately on load
+  setInterval(fetchRealPrices, 30000); // Refresh real prices every 30 seconds
   initChart(); renderCards(); updateStats();
-  setInterval(tick, 800);
+  setInterval(tick, 800); // Flicker every 800ms between real price fetches
   tick();
 </script>
 </body>
